@@ -7,8 +7,8 @@
  *
  * Precedence is fixed and intentional: quota, session loss, authentication,
  * configuration, benign-only stderr, then an unknown protocol failure for a
- * non-zero exit. A known semantic failure therefore cannot be hidden by a
- * later benign diagnostic line.
+ * non-zero exit or an explicit failure record. A benign diagnostic line
+ * cannot hide an explicit failure.
  *
  * @since 0.1.0
  */
@@ -283,8 +283,8 @@ export const isBenignStderr = (stderr: string, patterns: Patterns = defaultPatte
 
 /**
  * Classifies CLI termination output according to the documented precedence.
- * `undefined` is the benign/success result; non-zero unknown exits become a
- * ProtocolError so callers never silently lose a failed process.
+ * `undefined` is the benign/success result; unknown non-zero exits and
+ * unclassified failure records become a ProtocolError.
  *
  * @category destructors
  * @since 0.1.0
@@ -326,13 +326,13 @@ export function classify(
   if (matches(text, selectedPatterns.config)) {
     return new AdapterError.ConfigInvalid({ message: truncateTailKeep(text, 4096) })
   }
-  // Only an actual benign notice suppresses a failure. Empty stderr is not a
-  // benign notice: a process which exits non-zero without saying anything, or
-  // which reports its failure only in stdout records, must still surface as a
-  // ProtocolError instead of being silently reported as a success.
+  // Missing exit status is handled by the caller. A benign notice cannot
+  // cancel a failure reported separately in stdout records.
+  if (input.exitCode === null || input.exitCode === undefined) return undefined
   const stderrText = input.stderr ?? ""
-  if (stderrText.trim().length > 0 && isBenignStderr(stderrText, selectedPatterns)) return undefined
-  if (input.exitCode === null || input.exitCode === undefined || input.exitCode === 0) return undefined
+  if (!semanticFailure && stderrText.trim().length > 0 && isBenignStderr(stderrText, selectedPatterns)) {
+    return undefined
+  }
   return new AdapterError.ProtocolError({
     message: text.trim().length === 0 ? `CLI exited with code ${input.exitCode}` : truncateTailKeep(text, 4096)
   })

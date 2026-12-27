@@ -8,9 +8,7 @@ const blobDouble = () => {
     binding: {
       get: async (key: string) => {
         const value = values.get(key)
-        return value === undefined
-          ? null
-          : { arrayBuffer: async () => value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) }
+        return value === undefined ? null : { arrayBuffer: async () => new Uint8Array(value).buffer }
       },
       put: async (key: string, value: Uint8Array) => {
         values.set(key, new Uint8Array(value))
@@ -60,6 +58,20 @@ describe("VercelFileSystem", () => {
     })
     await Effect.runPromise(fs.writeFile("/a", new TextEncoder().encode("x")))
     await expect(Effect.runPromise(fs.readFileString("/a"))).resolves.toBe("x")
+  })
+
+  it("removes the exact key and only removes descendants when recursive", async () => {
+    const blob = blobDouble()
+    const fs = VercelFileSystem.make({ blob: blob.binding })
+    for (const path of ["/foo", "/foo/child", "/foo/sub/file", "/foobar"]) {
+      await Effect.runPromise(fs.writeFile(path, new TextEncoder().encode(path)))
+    }
+
+    await Effect.runPromise(fs.remove("/foo"))
+    expect([...blob.values.keys()]).toEqual(["foo/child", "foo/sub/file", "foobar"])
+    await Effect.runPromise(fs.remove("/foo", { recursive: true }))
+    expect([...blob.values.keys()]).toEqual(["foobar"])
+    await expect(Effect.runPromise(fs.readFileString("/foobar"))).resolves.toBe("/foobar")
   })
 
   it("reports watch as a typed platform error", async () => {

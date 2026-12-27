@@ -174,6 +174,20 @@ describe("CliClassifier", () => {
       }
     })
 
+    it("keeps an explicit failure even on clean exit or with an unrelated notice", () => {
+      for (const exitCode of [0, 1]) {
+        for (const stderr of ["", "Update available: 1.2.3"]) {
+          const result = classify({
+            exitCode,
+            stderr,
+            records: [{ type: "closed", outcome: "aborted", message: "provider failed" }]
+          })
+          expect(result).toBeInstanceOf(AdapterError.ProtocolError)
+          expect(result?.message).toContain("provider failed")
+        }
+      }
+    })
+
     it("treats a resolved closed record as a non-failure", () => {
       expect(
         classify({ exitCode: 0, records: [{ type: "closed", outcome: "resolved", message: "quota exceeded" }] })
