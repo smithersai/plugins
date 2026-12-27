@@ -34,7 +34,7 @@ Directories use `.flows-dir` markers. `watch` is unsupported because the injecte
 
 ## Durable Object SQL
 
-`CloudflareStore.layer(storage)` builds `Database` with `@effect/sql-sqlite-do`. Effect SQL transactions delegate to the Durable Object storage transaction boundary. Run [`Journal.Migrations`](journal.md#migrations) before using journal stores.
+`CloudflareStore.layer(storage)` builds `Database` with `@effect/sql-sqlite-do`. Effect SQL transactions delegate to the Durable Object storage transaction boundary. Run [`Journal.Migrations`](https://github.com/smithersai/flows/blob/main/docs/reference/journal.md#migrations) before using journal stores.
 
 ## Runtime boundary
 
