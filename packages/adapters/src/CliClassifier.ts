@@ -159,12 +159,15 @@ const isFailureRecord = (value: unknown): boolean => {
   const subtype = typeof record.subtype === "string" ? record.subtype.toLowerCase() : ""
   const status = typeof record.status === "string" ? record.status.toLowerCase() : ""
   const outcome = typeof record.outcome === "string" ? record.outcome.toLowerCase() : ""
+  const stopReason = typeof record.stopReason === "string" ? record.stopReason.toLowerCase() : ""
+  // CliOutput normalizes a bare close to a resolved stop. Only omitted fields receive defaults.
+  const implicitStop = record.outcome === undefined && (record.stopReason === undefined || stopReason === "stop")
   return record.is_error === true
     || type === "error"
     || type.endsWith(".failed")
     || subtype.startsWith("error")
     || status === "rejected"
-    || (type === "closed" && outcome !== "resolved")
+    || (type === "closed" && outcome !== "resolved" && !implicitStop)
 }
 
 const parseClockZone = (zone: string): string => {

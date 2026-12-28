@@ -132,7 +132,7 @@ Decodes vendor-neutral CLI records and normalizes them into harness events.
 - `CliResumeToken` — opaque resumable session record.
 - `CliSettled` — semantic assistant answer record.
 - `CliResolved` — completed structured result record.
-- `CliClosed` — terminal process status record.
+- `CliClosed` — terminal process status record. On a clean exit, `{ "type": "closed" }` defaults to a resolved stop. Explicit failures still take precedence.
 - `CliRecord` — union of all normalized CLI records.
 - `LineDecoder` — incremental UTF-8 CR/LF line decoder interface.
 - `makeLineDecoder` — constructs an incremental decoder.

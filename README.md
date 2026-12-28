@@ -43,27 +43,41 @@ npm run check
 
 ## CI
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) reproduces that layout by
-checking out the superproject (`smithersai/monorepo`) with its submodules —
-which pins `agent/` and `flows/` to the SHAs the superproject records — then
-overlaying the pull request's own tree onto `plugins/`, installing all three,
-and running `check`, `lint` and `test`.
+The [workflow](.github/workflows/ci.yml) reads two Git submodule pins from
+the [superproject snapshot](https://github.com/smithersai/monorepo/commit/91c19df92f3095c12edce101af25f73a0f85dc78)
+that recorded [the plugins lockfile](https://github.com/smithersai/plugins/commit/5334a01132f53e298506fd259bff60150a4d02f3).
+It checks out [agent](https://github.com/smithersai/agent/commit/7ceecabccfcba251adf8ce3453bd6e18ce07274d)
+for the `@smithers/*` harness packages and
+[flows-proto](https://github.com/smithersai/flows-proto/commit/c364deef83446ea57f258a15bf397d43c5da067e)
+as `flows/` for the npm-based engine, including `@smithers/host`. The
+snapshot's original `smithersai/flows` URL now names a different repository.
+Use these two revisions for local development too. CI installs both siblings
+and the triggering plugins revision, then runs type checking, lint and tests
+with coverage gates.
 
 The first step fails before checkout when `SUBMODULE_CHECKOUT_TOKEN` is
 missing or blank. A maintainer must configure this Actions secret with
-`contents: read` on `smithersai/monorepo` and its four submodules (`agent`,
-`flows`, `plugins`, `ui`). The default token cannot read the private
-repositories. GitHub withholds repository secrets from fork pull requests.
+`contents: read` on `smithersai/monorepo` and `smithersai/agent`. The
+public checkouts use the default read token. GitHub withholds repository
+secrets from fork pull requests.
 Keep that boundary in place and run the full checks on a trusted revision.
 
-The guard checks presence only. Checkout still verifies access and requires
-every pinned submodule commit to be available on its remote. Check those
-pins if checkout fails after the guard passes. Type checking, linting and
-coverage remain required.
+The guard checks presence only. Checkout verifies access. To verify the pins,
+run the following in a clone of `smithersai/monorepo` that contains the snapshot.
 
-Run `ruby .github/tests/checkout-input.rb` from the repository root to
-exercise the workflow guard with unset, empty, blank and synthetic inputs.
-The test needs no GitHub credentials.
+```sh
+git ls-tree 91c19df92f3095c12edce101af25f73a0f85dc78 -- agent flows plugins
+```
+
+To upgrade, inspect the candidate snapshot the same way. Confirm its
+`agent` and `flows` commits are available in the repositories above and
+provide the linked packages and npm lockfiles. Update the superproject
+`ref` and these links together. Run clean installs in all three directories,
+then `npm run check`, `npm run lint` and `npm test` in `plugins/`.
+
+Run `ruby .github/tests/checkout-input.rb` and
+`ruby .github/tests/checkout-pins.rb` in `plugins/` to check the input
+guard and pin reader offline. Both tests use synthetic inputs.
 
 ## CLI command benchmark
 

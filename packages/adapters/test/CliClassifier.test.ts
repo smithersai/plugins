@@ -194,6 +194,30 @@ describe("CliClassifier", () => {
       ).toBeUndefined()
     })
 
+    it("accepts the default resolved stop without treating assistant prose as a failure", () => {
+      const answer = { type: "settled", assistantText: "I explained the quota exceeded message." }
+      for (const close of [{ type: "closed" }, { type: "closed", stopReason: "stop" }]) {
+        expect(classify({ exitCode: 0, records: [answer, close] })).toBeUndefined()
+      }
+    })
+
+    it("preserves failed exits and explicit failure markers alongside a default close", () => {
+      const close = { type: "closed" }
+      expect(classify({ exitCode: 1, records: [close] })).toBeInstanceOf(AdapterError.ProtocolError)
+      for (
+        const failure of [
+          { type: "error" },
+          { ...close, is_error: true },
+          { ...close, stopReason: "error" },
+          { ...close, stopReason: "aborted" },
+          { ...close, outcome: "suspended" },
+          { ...close, outcome: null }
+        ]
+      ) {
+        expect(classify({ exitCode: 0, records: [failure, close] })).toBeInstanceOf(AdapterError.ProtocolError)
+      }
+    })
+
     it("matches the anchored session-limit notices vendors print on a clean exit", () => {
       const anchored = [
         "You've hit your session limit · resets 3pm (America/Los_Angeles).",

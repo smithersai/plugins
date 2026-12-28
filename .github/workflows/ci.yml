@@ -14,19 +14,10 @@ on:
 # *sibling's* node_modules — the siblings must be checked out next to this repo
 # AND installed, or `npm run check` fails with hundreds of TS2307s.
 #
-# We get that layout by checking out the superproject (smithersai/monorepo) with
-# its submodules: that pins `agent/` and `flows/` to the exact SHAs the
-# superproject records, so an unrelated push to either repo cannot turn a
-# plugins PR red. This PR's own tree then replaces the pinned `plugins/`
-# submodule.
-#
-# REQUIRED SECRET: `SUBMODULE_CHECKOUT_TOKEN`. smithersai/monorepo and
-# smithersai/agent are private (smithersai/flows is public), and the default
-# GITHUB_TOKEN is scoped to smithersai/plugins alone, so it 404s on both.
-# `submodules: true` initializes every submodule the superproject records, so
-# the secret must be a PAT or GitHub App installation token with
-# `contents: read` on smithersai/monorepo AND all four submodules — agent,
-# flows, plugins, ui. An `ssh-key:` with the same reach works too.
+# The superproject snapshot paired with our npm lockfile records both sibling
+# commits. Its old flows URL now points to a different repository. Read the
+# pins from Git and fetch only the two build inputs from their current homes.
+# See README.md (CI) for provenance and the coordinated upgrade procedure.
 
 jobs:
   checkout-input-test:
@@ -40,10 +31,13 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github
       - run: ruby .github/tests/checkout-input.rb
+      - run: ruby .github/tests/checkout-pins.rb
 
   test:
     name: check + lint + test (coverage gates enforced)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Check private submodule checkout input
         shell: bash
@@ -54,16 +48,45 @@ jobs:
             echo "::error::SUBMODULE_CHECKOUT_TOKEN is required for private submodules. See README.md (CI) for read permissions. Fork pull requests do not receive repository secrets."
             exit 1
           fi
-      - name: Check out the superproject (pins agent/ and flows/)
+      - name: Check out the superproject snapshot for the plugins lockfile
         uses: actions/checkout@v4
         with:
           repository: smithersai/monorepo
-          submodules: true
+          ref: 91c19df92f3095c12edce101af25f73a0f85dc78
+          sparse-checkout: .gitmodules
+          sparse-checkout-cone-mode: false
           token: ${{ secrets.SUBMODULE_CHECKOUT_TOKEN }}
-          path: superproject
+          path: pins
           persist-credentials: false
-      - name: Replace the pinned plugins/ submodule with this PR's tree
-        run: rm -rf superproject/plugins
+      - name: Read pinned sibling commits
+        id: pins
+        working-directory: pins
+        shell: bash
+        run: |
+          for sibling in agent flows; do
+            entry="$(git ls-tree HEAD -- "$sibling")"
+            read -r mode type sha path <<< "$entry"
+            if [[ "$mode" != 160000 || "$type" != commit || ! "$sha" =~ ^[0-9a-f]{40}$ || "$path" != "$sibling" ]]; then
+              echo "::error::Missing or invalid $sibling submodule pin"
+              exit 1
+            fi
+            echo "$sibling=$sha" >> "$GITHUB_OUTPUT"
+          done
+      - name: Check out the pinned agent
+        uses: actions/checkout@v4
+        with:
+          repository: smithersai/agent
+          ref: ${{ steps.pins.outputs.agent }}
+          token: ${{ secrets.SUBMODULE_CHECKOUT_TOKEN }}
+          path: superproject/agent
+          persist-credentials: false
+      - name: Check out the pinned flows engine
+        uses: actions/checkout@v4
+        with:
+          repository: smithersai/flows-proto
+          ref: ${{ steps.pins.outputs.flows }}
+          path: superproject/flows
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           path: superproject/plugins
