@@ -30,16 +30,16 @@ flows-layer dependencies from `flows`. The links use
 relative symlink indirection so the `packages/*` workspace glob does not absorb
 either sibling repository.
 
+Install dependencies in both sibling checkouts before checking the plugins.
+Node and TypeScript resolve each linked package from its real path, so a missing
+sibling install can cause `TS2307: Cannot find module 'effect'`.
+
 ```sh
-npm install
+(cd ../agent && npm ci)
+(cd ../flows && npm ci)
+npm ci
 npm run check
 ```
-
-The siblings need their own `npm ci` too. Node and TypeScript resolve the
-symlinked `file:` dependencies by realpath, so `effect` and `@smithers/*` are
-looked up in `agent/node_modules` and `flows/node_modules`, not in this
-repository's. A checkout that has not installed its siblings fails
-`npm run check` with `TS2307: Cannot find module 'effect'`.
 
 ## CI
 
