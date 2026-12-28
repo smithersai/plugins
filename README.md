@@ -89,7 +89,10 @@ then `npm run check`, `npm run lint` and `npm test` in `plugins/`.
 
 Run `ruby .github/tests/checkout-input.rb` and
 `ruby .github/tests/checkout-pins.rb` in `plugins/` to check the input
-guard and pin reader offline. Both tests use synthetic inputs.
+guard and pin reader offline. Both tests use synthetic inputs. The second
+test also checks that the workflow reads the pins before using them,
+installs each checkout in order, and requires type checking, lint and
+tests to pass. Neither script needs access to the private repositories.
 
 ## CLI command benchmark
 

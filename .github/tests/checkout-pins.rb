@@ -4,7 +4,8 @@ require "tmpdir"
 require "yaml"
 
 workflow = YAML.load_file(File.expand_path("../workflows/ci.yml", __dir__))
-steps = workflow.fetch("jobs").fetch("test").fetch("steps")
+job = workflow.fetch("jobs").fetch("test")
+steps = job.fetch("steps")
 reader = steps.find { |step| step["id"] == "pins" }
 checkouts = steps.select { |step| step["uses"]&.start_with?("actions/checkout@") }
 inputs = checkouts.map { |step| step.fetch("with") }
@@ -22,6 +23,32 @@ abort "flows must use the recorded commit from the original engine" unless
   flows["ref"] == "${{ steps.pins.outputs.flows }}" && flows["path"] == "superproject/flows"
 abort "plugins must use the triggering revision" unless
   plugins["path"] == "superproject/plugins" && (plugins.keys & %w[ref repository token]).empty?
+
+# A valid reader tested in isolation can still run too late or be skipped in CI.
+def required!(node, label)
+  abort "#{label} must run unconditionally and fail the build on error" if
+    node.key?("if") || node.fetch("continue-on-error", false) != false
+end
+
+required!(job, "test job")
+required!(steps.first, "checkout input guard")
+required!(reader, "pin reader")
+checkouts.each { |step| required!(step, step.dig("with", "path")) }
+abort "read pins after the snapshot and before either sibling checkout" unless
+  steps.index(checkouts.first) < steps.index(reader) && steps.index(reader) < steps.index(checkouts[1])
+
+# Match actual commands and directories, independently of step names.
+required_commands = %w[agent flows plugins].map { |dir| ["npm ci", "superproject/#{dir}"] }
+["npm run check", "npm run lint", "npm test"].each do |command|
+  required_commands << [command, "superproject/plugins"]
+end
+previous = steps.index(checkouts.last)
+required_commands.each do |command, dir|
+  index = steps.index { |step| step["run"] == command && step["working-directory"] == dir }
+  abort "missing or out of order: #{command} in #{dir}" unless index && index > previous
+  required!(steps[index], "#{command} in #{dir}")
+  previous = index
+end
 
 Dir.mktmpdir do |dir|
   output = File.join(dir, "output")
