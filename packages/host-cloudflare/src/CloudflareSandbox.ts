@@ -50,7 +50,19 @@ export const fromBinding = (
   open: (session: string) => Client,
   session = "flows"
 ): SandboxProvider => {
-  let sandbox: Client | undefined
+  // Commands use the latest live acquisition. Scopes can close in either order.
+  const active: Array<{ client: Client }> = []
+  const current = (method: string, options: Shell.ShellOptions | undefined) =>
+    Effect.suspend(() => {
+      const entry = active.at(-1)
+      if (entry === undefined) {
+        return Effect.fail(providerError(method, new Error("sandbox is not open")))
+      }
+      if (options?.stdin !== undefined) {
+        return Effect.fail(providerError(method, new Error("Cloudflare Sandbox does not expose command stdin")))
+      }
+      return Effect.succeed(entry.client)
+    })
   const execOptions = (options: Shell.ShellOptions | undefined) => ({
     ...(options?.cwd === undefined ? {} : { cwd: options.cwd }),
     ...(options?.env === undefined ? {} : { env: { ...options.env } }),
@@ -62,24 +74,24 @@ export const fromBinding = (
     open: Effect.fn("CloudflareSandbox.open")((requested) =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          sandbox = open(requested)
+          const entry = { client: open(requested) }
+          active.push(entry)
+          return entry
         }),
-        () =>
-          sandbox === undefined
-            ? Effect.void
-            : Effect.tryPromise({
-              try: () => sandbox!.destroy(),
-              catch: (cause) => providerError("destroy", cause)
-            }).pipe(Effect.ignore)
-      )
+        (entry) =>
+          Effect.tryPromise({
+            try: () => {
+              active.splice(active.indexOf(entry), 1)
+              return entry.client.destroy()
+            },
+            catch: (cause) => providerError("destroy", cause)
+          }).pipe(Effect.ignore)
+      ).pipe(Effect.asVoid)
     ),
     exec: Effect.fn("CloudflareSandbox.exec")((command, options) =>
-      sandbox === undefined
-        ? Effect.fail(providerError("exec", new Error("sandbox is not open")))
-        : options?.stdin !== undefined
-        ? Effect.fail(providerError("exec", new Error("Cloudflare Sandbox does not expose command stdin")))
-        : Effect.tryPromise({
-          try: () => sandbox!.exec(command, execOptions(options)),
+      Effect.flatMap(current("exec", options), (sandbox) =>
+        Effect.tryPromise({
+          try: () => sandbox.exec(command, execOptions(options)),
           catch: (cause) => providerError("exec", cause)
         }).pipe(
           Effect.map((result) => ({
@@ -87,17 +99,14 @@ export const fromBinding = (
             stderr: result.stderr,
             exitCode: result.exitCode
           }))
-        )
+        ))
     ),
     execStream: (command, options) =>
-      sandbox === undefined
-        ? Stream.fail(providerError("execStream", new Error("sandbox is not open")))
-        : options?.stdin !== undefined
-        ? Stream.fail(providerError("execStream", new Error("Cloudflare Sandbox does not expose command stdin")))
-        : Stream.unwrap(
-          Effect.fn("CloudflareSandbox.execStream")(() =>
+      Stream.unwrap(
+        Effect.fn("CloudflareSandbox.execStream")(() =>
+          Effect.flatMap(current("execStream", options), (sandbox) =>
             Effect.tryPromise({
-              try: () => sandbox!.execStream(command, execOptions(options)),
+              try: () => sandbox.execStream(command, execOptions(options)),
               catch: (cause) => providerError("execStream", cause)
             }).pipe(
               Effect.map((body) =>
@@ -108,9 +117,9 @@ export const fromBinding = (
                   Stream.map((chunk): Shell.ShellChunk => ({ kind: "stdout", chunk }))
                 )
               )
-            )
-          )()
-        )
+            ))
+        )()
+      )
   })
 }
 

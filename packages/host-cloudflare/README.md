@@ -60,6 +60,8 @@ Adapts Cloudflare Sandbox clients to the shared remote-sandbox seam.
 - `layer` — provides an injected `SandboxProvider`.
 - `layerShell` — provides the shared shell implementation backed by the provider.
 
+Use a separate provider for each independent job. Within one provider, commands and streams use the most recently opened session that is still live when execution starts. Closing a scope releases its own client even if another scope opened later. After the last scope closes, both operations fail with `spawn_error` until a new session opens.
+
 ### `CloudflareStore`
 
 Composes Durable Object SQLite storage with the Smithers database service.

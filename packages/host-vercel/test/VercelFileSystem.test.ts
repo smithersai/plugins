@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect"
+import { Effect, FileSystem, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import * as VercelFileSystem from "../src/VercelFileSystem.ts"
 
@@ -58,6 +58,81 @@ describe("VercelFileSystem", () => {
     })
     await Effect.runPromise(fs.writeFile("/a", new TextEncoder().encode("x")))
     await expect(Effect.runPromise(fs.readFileString("/a"))).resolves.toBe("x")
+    await expect(Effect.runPromise(fs.readDirectory("/"))).resolves.toEqual(["a"])
+    await Effect.runPromise(fs.remove("/a"))
+    expect(values.size).toBe(0)
+    await expect(Effect.runPromise(fs.readFile("/a"))).rejects.toMatchObject({
+      reason: { _tag: "NotFound", method: "readFile", pathOrDescriptor: "/a" }
+    })
+  })
+
+  it("normalizes paths and lists only distinct direct children in sorted order", async () => {
+    const blob = blobDouble()
+    for (const key of ["docs-old/file", "docs/z", "docs/sub/b", "docs/sub/a", "docs/"]) {
+      blob.values.set(key, new Uint8Array())
+    }
+    const program = Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const path = "../docs//tmp/.././a"
+      yield* fs.writeFile(path, new TextEncoder().encode("é"))
+      yield* fs.access("/docs/a")
+      expect(yield* fs.realPath(path)).toBe("/docs/a")
+      expect(yield* fs.readFileString("/docs/a", "utf8")).toBe("é")
+      expect(yield* fs.stat(path)).toMatchObject({ type: "File", size: FileSystem.Size(2), mode: 0o100644 })
+      expect(yield* fs.stat("docs/sub")).toMatchObject({ type: "Directory", size: FileSystem.Size(0), mode: 0o040755 })
+      expect(yield* fs.readDirectory("/")).toEqual(["docs", "docs-old"])
+      expect(yield* fs.readDirectory("./docs/")).toEqual(["a", "sub", "z"])
+    })
+    await Effect.runPromise(Effect.provide(program, VercelFileSystem.layer({ blob: blob.binding })))
+  })
+
+  it("decodes explicit encodings and streams byte ranges including the final partial chunk", async () => {
+    const fs = VercelFileSystem.make({ blob: blobDouble().binding })
+    const bytes = new Uint8Array([65, 0, 66, 0, 67, 0])
+    await Effect.runPromise(fs.writeFile("/data", bytes))
+    await expect(Effect.runPromise(fs.readFileString("/data", "utf-16le"))).resolves.toBe("ABC")
+    await expect(Effect.runPromise(Stream.runCollect(fs.stream("/data")))).resolves.toEqual([bytes])
+    const range = fs.stream("/data", { offset: 1, bytesToRead: 3, chunkSize: 2 })
+    await expect(Effect.runPromise(Stream.runCollect(range))).resolves.toEqual([
+      new Uint8Array([0, 66]),
+      new Uint8Array([0])
+    ])
+    const empty = fs.stream("/data", { bytesToRead: 0 })
+    await expect(Effect.runPromise(Stream.runCollect(empty))).resolves.toEqual([])
+  })
+
+  it("rejects missing files and avoids treating adjacent prefixes as descendants", async () => {
+    const blob = blobDouble()
+    const fs = VercelFileSystem.make({ blob: blob.binding })
+    await Effect.runPromise(fs.writeFile("/ab/file", new Uint8Array([1])))
+    await expect(Effect.runPromise(fs.exists("/a"))).resolves.toBe(false)
+    await expect(Effect.runPromise(fs.access("/a"))).rejects.toMatchObject({
+      reason: { _tag: "NotFound", module: "VercelFileSystem", method: "readFile", pathOrDescriptor: "/a" }
+    })
+    for (const method of ["stat", "remove"] as const) {
+      const operation = method === "stat" ? Effect.asVoid(fs.stat("/a")) : fs.remove("/a", { recursive: true })
+      await expect(Effect.runPromise(operation)).rejects.toMatchObject({
+        reason: { method, pathOrDescriptor: "/a", description: "not found" }
+      })
+    }
+    expect([...blob.values.keys()]).toEqual(["ab/file"])
+  })
+
+  it("maps storage conflicts and preserves unrecognized binding failures", async () => {
+    const conflict = Object.assign(new Error("duplicate"), { code: "EEXIST" })
+    const fs = VercelFileSystem.make({
+      blob: {
+        ...blobDouble().binding,
+        put: async () => Promise.reject(conflict),
+        list: async () => Promise.reject("offline")
+      }
+    })
+    const failure = await Effect.runPromise(Effect.flip(fs.writeFile("/a", new Uint8Array())))
+    expect(failure.reason).toMatchObject({ _tag: "AlreadyExists", method: "writeFile", pathOrDescriptor: "/a" })
+    expect(failure.cause).toBe(conflict)
+    await expect(Effect.runPromise(fs.makeDirectory("/docs"))).rejects.toMatchObject({
+      reason: { _tag: "Unknown", method: "list", pathOrDescriptor: "docs", description: "offline" }
+    })
   })
 
   it("removes the exact key and only removes descendants when recursive", async () => {

@@ -9,11 +9,12 @@ export default defineConfig({
     coverage: {
       enabled: true,
       provider: "v8",
+      include: ["src/**/*.ts"],
       thresholds: {
-        statements: 55,
-        branches: 34,
-        functions: 43,
-        lines: 56
+        statements: 100,
+        branches: 100,
+        functions: 100,
+        lines: 100
       }
     }
   }

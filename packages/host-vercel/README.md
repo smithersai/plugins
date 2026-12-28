@@ -68,6 +68,8 @@ Adapts Vercel Sandbox clients to the shared remote-sandbox seam.
 - `layerWithSandbox` — provides a shell backed by the provider.
 - `makeProvider` — names and returns an injected provider at application boundaries.
 
+Use a separate provider for each independent job. Within one provider, commands and streams use the most recently opened session that is still live when execution starts. Closing a scope releases its own client even if another scope opened later. After the last scope closes, both operations fail with `spawn_error` until a new session opens.
+
 ### Node: `@smithers/host-vercel/node`
 
 Provides the invocation-lifetime Node host composition for Vercel functions.

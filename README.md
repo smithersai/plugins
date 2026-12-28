@@ -39,7 +39,19 @@ sibling install can cause `TS2307: Cannot find module 'effect'`.
 (cd ../flows && npm ci)
 npm ci
 npm run check
+npm run lint
+npm test
 ```
+
+The Cloudflare and Vercel host packages type-check production and test
+sources separately. This keeps the Node test harness out of the Worker
+type environment. Vitest measures every TypeScript file under each host's
+`src/`, including runtime-specific entry points that the browser bundle
+must avoid. The host suites enforce 100% statement, branch, function and
+line coverage. To run one suite from the root, use
+`npm test --workspace @smithers/host-vercel` or
+`npm test --workspace @smithers/host-cloudflare`. The tests use local
+fixtures and require no provider credentials.
 
 ## CI
 

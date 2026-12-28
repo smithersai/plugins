@@ -36,7 +36,7 @@ describe("VercelHost", () => {
     ))
     const pty = Effect.runPromiseExit(Effect.provide(
       Effect.gen(function*() {
-        return yield* (yield* Pty).spawn("sh", { cols: 80, rows: 24 })
+        return yield* Effect.scoped((yield* Pty).spawn("sh", { cols: 80, rows: 24 }))
       }),
       VercelHost.layer({ storage })
     ))

@@ -34,47 +34,53 @@ const providerError = (message: string, cause: unknown): RemoteSandbox.ProviderE
 
 /** Adapts a Vercel Sandbox client to the shared scoped provider contract. @category constructors @since 0.1.0 */
 export const fromBinding = (binding: Binding, session = "flows"): Provider => {
-  let opened: Session | undefined
+  // Commands use the latest live acquisition. Scopes can close in either order.
+  const active: Array<{ client: Session }> = []
+  const current = Effect.suspend(() => {
+    const entry = active.at(-1)
+    return entry === undefined
+      ? Effect.fail(providerError("Vercel Sandbox is not open", undefined))
+      : Effect.succeed(entry.client)
+  })
   return RemoteSandbox.Provider.of({
     session,
     open: Effect.fn("VercelSandbox.open")((requested) =>
       Effect.acquireRelease(
         Effect.tryPromise({
           try: async () => {
-            opened = await binding.open(requested)
+            const entry = { client: await binding.open(requested) }
+            active.push(entry)
+            return entry
           },
           catch: (cause) => providerError("Vercel Sandbox open failed", cause)
         }),
-        () =>
-          opened === undefined
-            ? Effect.void
-            : Effect.tryPromise({
-              try: () => opened!.close(),
-              catch: (cause) => providerError("Vercel Sandbox close failed", cause)
-            }).pipe(Effect.ignore)
-      )
+        (entry) =>
+          Effect.tryPromise({
+            try: () => {
+              active.splice(active.indexOf(entry), 1)
+              return entry.client.close()
+            },
+            catch: (cause) => providerError("Vercel Sandbox close failed", cause)
+          }).pipe(Effect.ignore)
+      ).pipe(Effect.asVoid)
     ),
     exec: Effect.fn("VercelSandbox.exec")((command, options) =>
-      opened === undefined
-        ? Effect.fail(providerError("Vercel Sandbox is not open", undefined))
-        : Effect.tryPromise({
-          try: () => opened!.exec(command, options),
+      Effect.flatMap(current, (opened) =>
+        Effect.tryPromise({
+          try: () => opened.exec(command, options),
           catch: (cause) => providerError("Vercel Sandbox exec failed", cause)
-        })
+        }))
     ),
     execStream: (command, options) =>
-      opened === undefined
-        ? Stream.fail(providerError("Vercel Sandbox is not open", undefined))
-        : Stream.unwrap(
-          Effect.fn("VercelSandbox.execStream")(() =>
-            Effect.succeed(
-              Stream.fromAsyncIterable(
-                opened!.execStream(command, options),
-                (cause) => providerError("Vercel Sandbox stream failed", cause)
-              )
-            )
-          )()
-        )
+      Stream.unwrap(
+        Effect.fn("VercelSandbox.execStream")(() =>
+          Effect.map(current, (opened) =>
+            Stream.fromAsyncIterable(
+              opened.execStream(command, options),
+              (cause) => providerError("Vercel Sandbox stream failed", cause)
+            ))
+        )()
+      )
   })
 }
 
