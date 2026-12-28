@@ -64,3 +64,12 @@ coverage remain required.
 Run `ruby .github/tests/checkout-input.rb` from the repository root to
 exercise the workflow guard with unset, empty, blank and synthetic inputs.
 The test needs no GitHub credentials.
+
+## CLI command benchmark
+
+Run `npm run bench` from the root with Node.js 22.19 or later. It checks
+flag preservation and renders the resumed command for one and 32 extra
+directories. It verifies the exact quoting without running a command or
+requiring sibling repositories. Each JSON line reports nine warm batches
+and their median in microseconds per check and render. Compare samples on
+the same machine and Node version.
