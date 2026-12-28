@@ -29,10 +29,31 @@ on:
 # flows, plugins, ui. An `ssh-key:` with the same reach works too.
 
 jobs:
+  checkout-input-test:
+    name: Test checkout input guard with synthetic values
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - run: ruby .github/tests/checkout-input.rb
+
   test:
     name: check + lint + test (coverage gates enforced)
     runs-on: ubuntu-latest
     steps:
+      - name: Check private submodule checkout input
+        shell: bash
+        env:
+          SUBMODULE_CHECKOUT_TOKEN: ${{ secrets.SUBMODULE_CHECKOUT_TOKEN }}
+        run: |
+          if [[ -z "${SUBMODULE_CHECKOUT_TOKEN//[[:space:]]/}" ]]; then
+            echo "::error::SUBMODULE_CHECKOUT_TOKEN is required for private submodules. See README.md (CI) for read permissions. Fork pull requests do not receive repository secrets."
+            exit 1
+          fi
       - name: Check out the superproject (pins agent/ and flows/)
         uses: actions/checkout@v4
         with:
@@ -40,11 +61,13 @@ jobs:
           submodules: true
           token: ${{ secrets.SUBMODULE_CHECKOUT_TOKEN }}
           path: superproject
+          persist-credentials: false
       - name: Replace the pinned plugins/ submodule with this PR's tree
         run: rm -rf superproject/plugins
       - uses: actions/checkout@v4
         with:
           path: superproject/plugins
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -49,20 +49,18 @@ which pins `agent/` and `flows/` to the SHAs the superproject records — then
 overlaying the pull request's own tree onto `plugins/`, installing all three,
 and running `check`, `lint` and `test`.
 
-Two things must be true on GitHub before it can go green, and neither is
-verifiable from a local checkout:
+The first step fails before checkout when `SUBMODULE_CHECKOUT_TOKEN` is
+missing or blank. A maintainer must configure this Actions secret with
+`contents: read` on `smithersai/monorepo` and its four submodules (`agent`,
+`flows`, `plugins`, `ui`). The default token cannot read the private
+repositories. GitHub withholds repository secrets from fork pull requests.
+Keep that boundary in place and run the full checks on a trusted revision.
 
-1. The repository needs a `SUBMODULE_CHECKOUT_TOKEN` secret with `contents: read`
-   on `smithersai/monorepo` and all four of its submodules. `smithersai/monorepo`
-   and `smithersai/agent` are private and the default `GITHUB_TOKEN` is scoped
-   to `smithersai/plugins` alone, so it 404s on both.
-2. The superproject's recorded submodule SHAs must actually be pushed. As of
-   this commit they are not — `agent@4bf838f` and `flows@4e5ca54` are not
-   ancestors of their remotes' `main` — so `git submodule update` would fail on
-   a runner until the submodules and the superproject pointer are pushed.
+The guard checks presence only. Checkout still verifies access and requires
+every pinned submodule commit to be available on its remote. Check those
+pins if checkout fails after the guard passes. Type checking, linting and
+coverage remain required.
 
-The workflow was verified end to end by simulation instead: the three
-repositories cloned as siblings into a scratch directory, `npm ci` in each, then
-`npm run check && npm run lint && npm test` in `plugins` — all exit 0, 28 test
-files / 114 tests, coverage gates enforced. What that simulation does *not*
-cover is the two runner-only preconditions above.
+Run `ruby .github/tests/checkout-input.rb` from the repository root to
+exercise the workflow guard with unset, empty, blank and synthetic inputs.
+The test needs no GitHub credentials.
